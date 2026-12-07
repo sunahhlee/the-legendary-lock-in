@@ -194,6 +194,19 @@ export default function App() {
     await loadTemplates();
   };
 
+  const handleUpdateTemplate = async (
+    id: string,
+    template: {
+      name: string;
+      default_calories: number;
+      default_protein: number;
+      default_grams?: number | null;
+    }
+  ) => {
+    await api.updateTemplate(id, template);
+    await loadTemplates();
+  };
+
   const handleDeleteTemplate = async (id: string) => {
     await api.deleteTemplate(id);
     await loadTemplates();
@@ -371,6 +384,7 @@ export default function App() {
             <TemplateManager
               templates={templates}
               onCreateTemplate={handleCreateTemplate}
+              onUpdateTemplate={handleUpdateTemplate}
               onDeleteTemplate={handleDeleteTemplate}
             />
           </>

@@ -464,6 +464,46 @@ def create_food_template(
     )
 
 
+@router.put("/templates/{template_id}", response_model=FoodTemplateResponse)
+def update_food_template(
+    template_id: UUID,
+    template_in: FoodTemplateCreate,
+    user_id_str: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """Update a food template (owner only). Logged meal entries are not changed."""
+    auth_id = UUID(user_id_str)
+    template = (
+        db.query(FoodTemplate)
+        .filter(FoodTemplate.id == template_id, FoodTemplate.user_id == auth_id)
+        .first()
+    )
+    if not template:
+        raise HTTPException(status_code=404, detail="Food template not found")
+
+    template.name = template_in.name
+    template.default_calories = template_in.default_calories
+    template.default_protein = template_in.default_protein
+    template.default_grams = template_in.default_grams
+    # Category isn't editable in the UI; only overwrite it when the client sends it explicitly
+    if "category" in template_in.model_fields_set:
+        template.category = template_in.category
+
+    db.commit()
+    db.refresh(template)
+
+    return FoodTemplateResponse(
+        id=template.id,
+        user_id=template.user_id,
+        name=template.name,
+        default_calories=float(template.default_calories),
+        default_protein=float(template.default_protein),
+        default_grams=float(template.default_grams) if template.default_grams is not None else None,
+        category=template.category,
+        created_at=template.created_at,
+    )
+
+
 @router.delete("/templates/{template_id}")
 def delete_food_template(
     template_id: UUID,
