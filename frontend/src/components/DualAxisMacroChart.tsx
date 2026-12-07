@@ -335,6 +335,7 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 name="Calories"
                 stroke="#f97316"
                 strokeWidth={3}
+                strokeOpacity={0.8}
                 dot={renderCalorieDot}
                 activeDot={{ r: 7 }}
               />
@@ -347,6 +348,7 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 name="Protein"
                 stroke="#16a34a"
                 strokeWidth={3}
+                strokeOpacity={0.8}
                 dot={{ r: 4, fill: '#16a34a', stroke: '#ffffff', strokeWidth: 1 }}
                 activeDot={{ r: 6 }}
               />
