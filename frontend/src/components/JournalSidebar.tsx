@@ -9,9 +9,11 @@ interface JournalSidebarProps {
   // Bump to reload the list (e.g. after saving a journal entry)
   refreshKey: number;
   onSelectDate: (date: string) => void;
+  // Collapses the sidebar into the right-edge tab
+  onClose: () => void;
 }
 
-export const JournalSidebar: React.FC<JournalSidebarProps> = ({ refreshKey, onSelectDate }) => {
+export const JournalSidebar: React.FC<JournalSidebarProps> = ({ refreshKey, onSelectDate, onClose }) => {
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -56,7 +58,18 @@ export const JournalSidebar: React.FC<JournalSidebarProps> = ({ refreshKey, onSe
 
   return (
     <aside className="bg-white rounded-2xl shadow-xs border border-slate-200/80 p-5 text-left lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:flex lg:flex-col">
-      <h2 className="text-base font-black text-slate-900 tracking-tight">Energy Journal</h2>
+      <div className="flex items-start justify-between gap-2 mb-1">
+        <h2 className="text-base font-black text-slate-900 tracking-tight">Energy Journal</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          title="Hide Energy Journal"
+          aria-label="Hide Energy Journal"
+          className="text-slate-400 hover:text-slate-600 font-bold text-sm px-2 rounded-lg cursor-pointer"
+        >
+          ✕
+        </button>
+      </div>
       <p className="text-xs text-slate-500 mb-4">
         {isFiltered ? 'Entries in selected range' : `Last ${DEFAULT_LIMIT} entries`}
       </p>
