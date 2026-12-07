@@ -47,14 +47,21 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
   };
 
   // Format date display for chart X axis
-  const formattedData = (data || []).map((d) => ({
-    ...d,
-    displayDate: d.date.slice(5), // 'YYYY-MM-DD' -> 'MM-DD'
-    isOverCalorieGoal: d.calorie_goal != null && d.total_calories > d.calorie_goal,
-    // Stacked area helpers: transparent base up to the limit, red band for the surplus above it
-    surplusBase: d.calorie_goal != null ? Math.min(d.total_calories, d.calorie_goal) : null,
-    surplus: d.calorie_goal != null ? Math.max(0, d.total_calories - d.calorie_goal) : null,
-  }));
+  const formattedData = (data || []).map((d) => {
+    // Only days with logged entries count as "under" (an empty day would otherwise show a full green bar)
+    const isUnder = d.calorie_goal != null && d.entry_count > 0 && d.total_calories < d.calorie_goal;
+    return {
+      ...d,
+      displayDate: d.date.slice(5), // 'YYYY-MM-DD' -> 'MM-DD'
+      isOverCalorieGoal: d.calorie_goal != null && d.total_calories > d.calorie_goal,
+      // Stacked area helpers: transparent base up to the limit, red band for the surplus above it
+      surplusBase: d.calorie_goal != null ? Math.min(d.total_calories, d.calorie_goal) : null,
+      surplus: d.calorie_goal != null ? Math.max(0, d.total_calories - d.calorie_goal) : null,
+      // Inverse of the surplus: transparent base up to the intake, green band for the room left under the limit
+      underBase: isUnder ? d.total_calories : null,
+      underRoom: isUnder ? d.calorie_goal! - d.total_calories : null,
+    };
+  });
 
   const hasCalorieGoal = (data || []).some((d) => d.calorie_goal != null);
 
@@ -185,6 +192,10 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
               <span className="w-3 h-3 rounded-sm bg-red-500/30 border border-red-500 inline-block"></span>
               Calorie Surplus
             </span>
+            <span className="flex items-center gap-1.5 text-green-700">
+              <span className="w-3 h-3 rounded-sm bg-green-500/30 border border-green-500 inline-block"></span>
+              Under Limit
+            </span>
           </>
         )}
       </div>
@@ -285,6 +296,28 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                     dataKey="surplus"
                     stackId="surplus"
                     fill="#ef4444"
+                    fillOpacity={0.3}
+                    legendType="none"
+                    tooltipType="none"
+                    barSize={48}
+                    isAnimationActive={false}
+                  />
+                  {/* Under-limit bar: transparent up to the intake, green from the intake up to the limit */}
+                  <Bar
+                    yAxisId="left"
+                    dataKey="underBase"
+                    stackId="under"
+                    fill="transparent"
+                    legendType="none"
+                    tooltipType="none"
+                    barSize={48}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    yAxisId="left"
+                    dataKey="underRoom"
+                    stackId="under"
+                    fill="#22c55e"
                     fillOpacity={0.3}
                     legendType="none"
                     tooltipType="none"
