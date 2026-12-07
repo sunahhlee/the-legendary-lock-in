@@ -65,6 +65,12 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
 
   const hasCalorieGoal = (data || []).some((d) => d.calorie_goal != null);
 
+  // Y-axes run from 0 up to the largest value in the selected range.
+  // The calorie axis also has to cover the limit line, which is drawn on it.
+  const calorieAxisMax =
+    Math.max(0, ...(data || []).map((d) => Math.max(d.total_calories, d.calorie_goal ?? 0))) || 1;
+  const proteinAxisMax = Math.max(0, ...(data || []).map((d) => d.total_protein)) || 1;
+
   const renderCalorieDot = (props: any) => {
     const { cx, cy, payload } = props;
     if (!cx || !cy) return null;
@@ -219,7 +225,7 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 tickLine={false}
                 axisLine={{ stroke: '#e2e8f0' }}
               />
-              {/* Right Y-Axis: Calories (fixed 1000-3000 to emphasize day-to-day differences) */}
+              {/* Right Y-Axis: Calories, 0 to the range max */}
               <YAxis
                 yAxisId="left"
                 orientation="right"
@@ -227,12 +233,10 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 fontSize={12}
                 tickLine={false}
                 axisLine={{ stroke: '#ffedd5' }}
-                domain={[1000, 3000]}
-                ticks={[1000, 1500, 2000, 2500, 3000]}
-                allowDataOverflow
+                domain={[0, calorieAxisMax]}
                 unit=" kcal"
               />
-              {/* Left Y-Axis: Protein (fixed 50-150g) */}
+              {/* Left Y-Axis: Protein, 0 to the range max */}
               <YAxis
                 yAxisId="right"
                 orientation="left"
@@ -240,9 +244,7 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 fontSize={12}
                 tickLine={false}
                 axisLine={{ stroke: '#dcfce7' }}
-                domain={[50, 150]}
-                ticks={[50, 75, 100, 125, 150]}
-                allowDataOverflow
+                domain={[0, proteinAxisMax]}
                 unit="g"
               />
               <Tooltip
