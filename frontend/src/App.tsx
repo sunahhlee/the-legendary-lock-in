@@ -32,6 +32,7 @@ export default function App() {
   const [timeseriesData, setTimeseriesData] = useState<DailyMacroPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [journalRefreshKey, setJournalRefreshKey] = useState<number>(0);
+  const [isJournalOpen, setIsJournalOpen] = useState<boolean>(true);
 
   // User menu dropdown
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -190,6 +191,19 @@ export default function App() {
     category?: string;
   }) => {
     await api.createTemplate(template);
+    await loadTemplates();
+  };
+
+  const handleUpdateTemplate = async (
+    id: string,
+    template: {
+      name: string;
+      default_calories: number;
+      default_protein: number;
+      default_grams?: number | null;
+    }
+  ) => {
+    await api.updateTemplate(id, template);
     await loadTemplates();
   };
 
@@ -370,6 +384,7 @@ export default function App() {
             <TemplateManager
               templates={templates}
               onCreateTemplate={handleCreateTemplate}
+              onUpdateTemplate={handleUpdateTemplate}
               onDeleteTemplate={handleDeleteTemplate}
             />
           </>
@@ -377,10 +392,26 @@ export default function App() {
       </main>
       </div>
 
-      {/* Journal Sidebar: last 10 entries, filterable by date range */}
-      <div className="w-full lg:w-80 shrink-0">
-        <JournalSidebar refreshKey={journalRefreshKey} onSelectDate={setCurrentDate} />
-      </div>
+      {/* Journal Sidebar: last 10 entries, filterable by date range. Collapses into a right-edge tab. */}
+      {isJournalOpen ? (
+        <div className="w-full lg:w-80 shrink-0">
+          <JournalSidebar
+            refreshKey={journalRefreshKey}
+            onSelectDate={setCurrentDate}
+            onClose={() => setIsJournalOpen(false)}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setIsJournalOpen(true)}
+          title="Show Energy Journal"
+          style={{ writingMode: 'vertical-rl' }}
+          className="shrink-0 lg:sticky lg:top-6 bg-white hover:bg-amber-50 border border-slate-200/80 rounded-xl px-2.5 py-4 text-xs font-bold text-slate-700 hover:text-amber-900 shadow-xs cursor-pointer transition"
+        >
+          ‹ Energy Journal
+        </button>
+      )}
       </div>
 
       <UserGoalsModal

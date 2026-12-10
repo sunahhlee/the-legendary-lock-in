@@ -23,6 +23,65 @@ interface DualAxisMacroChartProps {
   onRangeChange: (range: RangeOption, customStart?: string, customEnd?: string) => void;
 }
 
+type MacroFocus = 'both' | 'calories' | 'protein';
+
+const summarize = (values: number[]) => {
+  if (values.length === 0) return null;
+  const total = values.reduce((sum, v) => sum + v, 0);
+  return { min: Math.min(...values), max: Math.max(...values), mean: total / values.length };
+};
+
+interface StatRowProps {
+  label: string;
+  // Solid row fill plus matching text and button colors
+  rowClass: string;
+  buttonClass: string;
+  focusedButtonClass: string;
+  summary: { min: number; mean: number; max: number } | null;
+  format: (value: number) => string;
+  isFocused: boolean;
+  onToggleFocus: () => void;
+  focusLabel: string;
+}
+
+const StatRow: React.FC<StatRowProps> = ({
+  label,
+  rowClass,
+  buttonClass,
+  focusedButtonClass,
+  summary,
+  format,
+  isFocused,
+  onToggleFocus,
+  focusLabel,
+}) => (
+  <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg px-3 py-1.5 text-xs ${rowClass}`}>
+    <span className="font-bold">{label}</span>
+    <span className="flex items-center gap-4 opacity-90">
+      {[
+        ['Min', summary?.min],
+        ['Mean', summary?.mean],
+        ['Max', summary?.max],
+      ].map(([stat, value]) => (
+        <span key={stat as string}>
+          {stat}{' '}
+          <span className="font-bold">{value == null ? '—' : format(value as number)}</span>
+        </span>
+      ))}
+    </span>
+    <button
+      type="button"
+      onClick={onToggleFocus}
+      aria-pressed={isFocused}
+      className={`px-2 py-0.5 rounded-md font-semibold border transition cursor-pointer ${
+        isFocused ? focusedButtonClass : buttonClass
+      }`}
+    >
+      {isFocused ? 'Show both' : focusLabel}
+    </button>
+  </div>
+);
+
 export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
   data,
   range,
@@ -33,6 +92,10 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
   const [localStart, setLocalStart] = useState(customStartDate);
   const [localEnd, setLocalEnd] = useState(customEndDate);
+  const [macroFocus, setMacroFocus] = useState<MacroFocus>('both');
+
+  const toggleFocus = (target: Exclude<MacroFocus, 'both'>) =>
+    setMacroFocus((current) => (current === target ? 'both' : target));
 
   const handleCustomClick = () => {
     setIsCustomModalOpen(true);
@@ -47,16 +110,38 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
   };
 
   // Format date display for chart X axis
-  const formattedData = (data || []).map((d) => ({
-    ...d,
-    displayDate: d.date.slice(5), // 'YYYY-MM-DD' -> 'MM-DD'
-    isOverCalorieGoal: d.calorie_goal != null && d.total_calories > d.calorie_goal,
-    // Stacked area helpers: transparent base up to the limit, red band for the surplus above it
-    surplusBase: d.calorie_goal != null ? Math.min(d.total_calories, d.calorie_goal) : null,
-    surplus: d.calorie_goal != null ? Math.max(0, d.total_calories - d.calorie_goal) : null,
-  }));
+  const formattedData = (data || []).map((d) => {
+    // Only days with logged entries count as "under" (an empty day would otherwise show a full green bar)
+    const isUnder = d.calorie_goal != null && d.entry_count > 0 && d.total_calories < d.calorie_goal;
+    return {
+      ...d,
+      displayDate: d.date.slice(5), // 'YYYY-MM-DD' -> 'MM-DD'
+      isOverCalorieGoal: d.calorie_goal != null && d.total_calories > d.calorie_goal,
+      // One shared stack per day (Recharts offsets bars that use different stackIds, which pushes them off the point):
+      // transparent base up to min(intake, limit), then red for any surplus above the limit,
+      // or green for the room left under the limit.
+      calorieBase: d.calorie_goal != null ? Math.min(d.total_calories, d.calorie_goal) : null,
+      surplus: d.calorie_goal != null ? Math.max(0, d.total_calories - d.calorie_goal) : null,
+      underRoom: isUnder ? d.calorie_goal! - d.total_calories : null,
+    };
+  });
 
   const hasCalorieGoal = (data || []).some((d) => d.calorie_goal != null);
+
+  // Y-axes run from 0 up to the largest value in the selected range.
+  // The calorie axis also has to cover the limit line, which is drawn on it.
+  const calorieAxisMax =
+    Math.max(0, ...(data || []).map((d) => Math.max(d.total_calories, d.calorie_goal ?? 0))) || 1;
+  const proteinAxisMax = Math.max(0, ...(data || []).map((d) => d.total_protein)) || 1;
+
+  // Min / mean / max over days with logged entries (empty days would drag the min to 0)
+  const loggedDays = (data || []).filter((d) => d.entry_count > 0);
+  const calorieSummary = summarize(loggedDays.map((d) => d.total_calories));
+  const proteinSummary = summarize(loggedDays.map((d) => d.total_protein));
+
+  // Which macro is shown: both, or only one of them (set from the stat rows)
+  const showCalories = macroFocus !== 'protein';
+  const showProtein = macroFocus !== 'calories';
 
   const renderCalorieDot = (props: any) => {
     const { cx, cy, payload } = props;
@@ -185,8 +270,38 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
               <span className="w-3 h-3 rounded-sm bg-red-500/30 border border-red-500 inline-block"></span>
               Calorie Surplus
             </span>
+            <span className="flex items-center gap-1.5 text-green-700">
+              <span className="w-3 h-3 rounded-sm bg-green-500/30 border border-green-500 inline-block"></span>
+              Under Limit
+            </span>
           </>
         )}
+      </div>
+
+      {/* Range summary: min / mean / max per macro. The button shows only that macro in the chart. */}
+      <div className="flex flex-col gap-1.5 mb-4">
+        <StatRow
+          label="Calories"
+          rowClass="bg-orange-500 text-white"
+          buttonClass="bg-white/20 text-white border-white/50 hover:bg-white/30"
+          focusedButtonClass="bg-white text-orange-700 border-white"
+          summary={calorieSummary}
+          format={(v) => `${Math.round(v).toLocaleString()} kcal`}
+          isFocused={macroFocus === 'calories'}
+          onToggleFocus={() => toggleFocus('calories')}
+          focusLabel="Only calories"
+        />
+        <StatRow
+          label="Protein"
+          rowClass="bg-yellow-400 text-yellow-950"
+          buttonClass="bg-white/30 text-yellow-950 border-yellow-600/40 hover:bg-white/50"
+          focusedButtonClass="bg-yellow-950 text-yellow-300 border-yellow-950"
+          summary={proteinSummary}
+          format={(v) => `${Math.round(v * 10) / 10}g`}
+          isFocused={macroFocus === 'protein'}
+          onToggleFocus={() => toggleFocus('protein')}
+          focusLabel="Only protein"
+        />
       </div>
 
       {(!data || data.length === 0) ? (
@@ -208,7 +323,7 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 tickLine={false}
                 axisLine={{ stroke: '#e2e8f0' }}
               />
-              {/* Right Y-Axis: Calories (fixed 1000-3000 to emphasize day-to-day differences) */}
+              {/* Right Y-Axis: Calories, 0 to the range max */}
               <YAxis
                 yAxisId="left"
                 orientation="right"
@@ -216,12 +331,11 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 fontSize={12}
                 tickLine={false}
                 axisLine={{ stroke: '#ffedd5' }}
-                domain={[1000, 3000]}
-                ticks={[1000, 1500, 2000, 2500, 3000]}
-                allowDataOverflow
+                domain={[0, calorieAxisMax]}
+                hide={!showCalories}
                 unit=" kcal"
               />
-              {/* Left Y-Axis: Protein (fixed 50-150g) */}
+              {/* Left Y-Axis: Protein, 0 to the range max */}
               <YAxis
                 yAxisId="right"
                 orientation="left"
@@ -229,9 +343,8 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 fontSize={12}
                 tickLine={false}
                 axisLine={{ stroke: '#dcfce7' }}
-                domain={[50, 150]}
-                ticks={[50, 75, 100, 125, 150]}
-                allowDataOverflow
+                domain={[0, proteinAxisMax]}
+                hide={!showProtein}
                 unit="g"
               />
               <Tooltip
@@ -272,23 +385,38 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 <>
                   <Bar
                     yAxisId="left"
-                    dataKey="surplusBase"
-                    stackId="surplus"
+                    dataKey="calorieBase"
+                    stackId="calorieBand"
                     fill="transparent"
                     legendType="none"
                     tooltipType="none"
                     barSize={48}
+                    hide={!showCalories}
                     isAnimationActive={false}
                   />
                   <Bar
                     yAxisId="left"
                     dataKey="surplus"
-                    stackId="surplus"
+                    stackId="calorieBand"
                     fill="#ef4444"
                     fillOpacity={0.3}
                     legendType="none"
                     tooltipType="none"
                     barSize={48}
+                    hide={!showCalories}
+                    isAnimationActive={false}
+                  />
+                  {/* Under-limit bar: green from the intake up to the limit */}
+                  <Bar
+                    yAxisId="left"
+                    dataKey="underRoom"
+                    stackId="calorieBand"
+                    fill="#22c55e"
+                    fillOpacity={0.3}
+                    legendType="none"
+                    tooltipType="none"
+                    barSize={48}
+                    hide={!showCalories}
                     isAnimationActive={false}
                   />
                 </>
@@ -302,6 +430,8 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 name="Calories"
                 stroke="#f97316"
                 strokeWidth={3}
+                strokeOpacity={0.8}
+                hide={!showCalories}
                 dot={renderCalorieDot}
                 activeDot={{ r: 7 }}
               />
@@ -314,6 +444,8 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 name="Protein"
                 stroke="#16a34a"
                 strokeWidth={3}
+                strokeOpacity={0.8}
+                hide={!showProtein}
                 dot={{ r: 4, fill: '#16a34a', stroke: '#ffffff', strokeWidth: 1 }}
                 activeDot={{ r: 6 }}
               />
@@ -328,6 +460,7 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                   stroke="#fb923c"
                   strokeWidth={2}
                   strokeDasharray="5 5"
+                  hide={!showCalories}
                   dot={renderLimitMarker}
                   activeDot={false}
                   connectNulls

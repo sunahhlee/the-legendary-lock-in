@@ -112,6 +112,25 @@ export const api = {
     return res.json();
   },
 
+  async updateTemplate(
+    id: string,
+    template: {
+      name: string;
+      default_calories: number;
+      default_protein: number;
+      default_grams?: number | null;
+      category?: string;
+    }
+  ): Promise<FoodTemplate> {
+    const res = await fetch(`/api/templates/${id}`, {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify(template),
+    });
+    if (!res.ok) throw new Error('Failed to update food template');
+    return res.json();
+  },
+
   async deleteTemplate(id: string): Promise<void> {
     const res = await fetch(`/api/templates/${id}`, { method: 'DELETE', headers: baseHeaders() });
     if (!res.ok) throw new Error('Failed to delete template');
