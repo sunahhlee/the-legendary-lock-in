@@ -33,8 +33,10 @@ const summarize = (values: number[]) => {
 
 interface StatRowProps {
   label: string;
-  dotClass: string;
-  textClass: string;
+  // Solid row fill plus matching text and button colors
+  rowClass: string;
+  buttonClass: string;
+  focusedButtonClass: string;
   summary: { min: number; mean: number; max: number } | null;
   format: (value: number) => string;
   isFocused: boolean;
@@ -44,20 +46,18 @@ interface StatRowProps {
 
 const StatRow: React.FC<StatRowProps> = ({
   label,
-  dotClass,
-  textClass,
+  rowClass,
+  buttonClass,
+  focusedButtonClass,
   summary,
   format,
   isFocused,
   onToggleFocus,
   focusLabel,
 }) => (
-  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-1.5 text-xs">
-    <span className={`flex items-center gap-1.5 font-bold ${textClass}`}>
-      <span className={`w-2 h-2 rounded-full inline-block ${dotClass}`}></span>
-      {label}
-    </span>
-    <span className="flex items-center gap-4 text-slate-500">
+  <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg px-3 py-1.5 text-xs ${rowClass}`}>
+    <span className="font-bold">{label}</span>
+    <span className="flex items-center gap-4 opacity-90">
       {[
         ['Min', summary?.min],
         ['Mean', summary?.mean],
@@ -65,7 +65,7 @@ const StatRow: React.FC<StatRowProps> = ({
       ].map(([stat, value]) => (
         <span key={stat as string}>
           {stat}{' '}
-          <span className="font-bold text-slate-800">{value == null ? '—' : format(value as number)}</span>
+          <span className="font-bold">{value == null ? '—' : format(value as number)}</span>
         </span>
       ))}
     </span>
@@ -74,9 +74,7 @@ const StatRow: React.FC<StatRowProps> = ({
       onClick={onToggleFocus}
       aria-pressed={isFocused}
       className={`px-2 py-0.5 rounded-md font-semibold border transition cursor-pointer ${
-        isFocused
-          ? 'bg-white text-slate-900 border-slate-300'
-          : 'bg-transparent text-slate-600 border-slate-200 hover:bg-white hover:text-slate-900'
+        isFocused ? focusedButtonClass : buttonClass
       }`}
     >
       {isFocused ? 'Show both' : focusLabel}
@@ -119,11 +117,11 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
       ...d,
       displayDate: d.date.slice(5), // 'YYYY-MM-DD' -> 'MM-DD'
       isOverCalorieGoal: d.calorie_goal != null && d.total_calories > d.calorie_goal,
-      // Stacked area helpers: transparent base up to the limit, red band for the surplus above it
-      surplusBase: d.calorie_goal != null ? Math.min(d.total_calories, d.calorie_goal) : null,
+      // One shared stack per day (Recharts offsets bars that use different stackIds, which pushes them off the point):
+      // transparent base up to min(intake, limit), then red for any surplus above the limit,
+      // or green for the room left under the limit.
+      calorieBase: d.calorie_goal != null ? Math.min(d.total_calories, d.calorie_goal) : null,
       surplus: d.calorie_goal != null ? Math.max(0, d.total_calories - d.calorie_goal) : null,
-      // Inverse of the surplus: transparent base up to the intake, green band for the room left under the limit
-      underBase: isUnder ? d.total_calories : null,
       underRoom: isUnder ? d.calorie_goal! - d.total_calories : null,
     };
   });
@@ -284,8 +282,9 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
       <div className="flex flex-col gap-1.5 mb-4">
         <StatRow
           label="Calories"
-          dotClass="bg-orange-500"
-          textClass="text-orange-700"
+          rowClass="bg-orange-500 text-white"
+          buttonClass="bg-white/20 text-white border-white/50 hover:bg-white/30"
+          focusedButtonClass="bg-white text-orange-700 border-white"
           summary={calorieSummary}
           format={(v) => `${Math.round(v).toLocaleString()} kcal`}
           isFocused={macroFocus === 'calories'}
@@ -294,8 +293,9 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
         />
         <StatRow
           label="Protein"
-          dotClass="bg-green-600"
-          textClass="text-green-700"
+          rowClass="bg-yellow-400 text-yellow-950"
+          buttonClass="bg-white/30 text-yellow-950 border-yellow-600/40 hover:bg-white/50"
+          focusedButtonClass="bg-yellow-950 text-yellow-300 border-yellow-950"
           summary={proteinSummary}
           format={(v) => `${Math.round(v * 10) / 10}g`}
           isFocused={macroFocus === 'protein'}
@@ -385,8 +385,8 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                 <>
                   <Bar
                     yAxisId="left"
-                    dataKey="surplusBase"
-                    stackId="surplus"
+                    dataKey="calorieBase"
+                    stackId="calorieBand"
                     fill="transparent"
                     legendType="none"
                     tooltipType="none"
@@ -397,7 +397,7 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                   <Bar
                     yAxisId="left"
                     dataKey="surplus"
-                    stackId="surplus"
+                    stackId="calorieBand"
                     fill="#ef4444"
                     fillOpacity={0.3}
                     legendType="none"
@@ -406,22 +406,11 @@ export const DualAxisMacroChart: React.FC<DualAxisMacroChartProps> = ({
                     hide={!showCalories}
                     isAnimationActive={false}
                   />
-                  {/* Under-limit bar: transparent up to the intake, green from the intake up to the limit */}
-                  <Bar
-                    yAxisId="left"
-                    dataKey="underBase"
-                    stackId="under"
-                    fill="transparent"
-                    legendType="none"
-                    tooltipType="none"
-                    barSize={48}
-                    hide={!showCalories}
-                    isAnimationActive={false}
-                  />
+                  {/* Under-limit bar: green from the intake up to the limit */}
                   <Bar
                     yAxisId="left"
                     dataKey="underRoom"
-                    stackId="under"
+                    stackId="calorieBand"
                     fill="#22c55e"
                     fillOpacity={0.3}
                     legendType="none"
