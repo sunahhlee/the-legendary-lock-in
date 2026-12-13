@@ -2,25 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { DailyLog, FoodTemplate, MealEntry } from '../types';
 import { toLocalDateString } from '../dateUtils';
 import { isScalable, scaleTemplate } from '../scaling';
+import { MacroEstimate } from '../api';
 
 const JOURNAL_MAX_LENGTH = 500;
 const ASK_AI_WORD_HINT = 30;
 const ASK_AI_MAX_LENGTH = 300;
-
-export interface AutofillResult {
-  name: string;
-  calories: number;
-  protein: number;
-  grams?: number | null;
-}
 
 interface DayLogViewProps {
   currentDate: string;
   onDateChange: (newDate: string) => void;
   dailyLog: DailyLog | null;
   templates: FoodTemplate[];
-  /** Sends the user's free-text description to the AI and resolves with suggested field values. */
-  onAskAI?: (prompt: string) => Promise<AutofillResult>;
+  /** Sends the user's free-text description to the AI. Resolves with macros, or a handoff for rejected queries. */
+  onAskAI?: (prompt: string) => Promise<MacroEstimate>;
   onAddEntry: (
     entry: {
       name: string;
@@ -164,15 +158,19 @@ export const DayLogView: React.FC<DayLogViewProps> = ({
     setAutofillError(null);
     try {
       const result = await onAskAI(prompt);
-      setName(result.name);
+      if (result.type === 'handoff') {
+        setAutofillError('Query handed off');
+        return;
+      }
+      setName(prompt);
       setCalories(String(result.calories));
-      setProtein(result.protein ? String(result.protein) : '');
-      setGrams(result.grams ? String(result.grams) : '');
+      setProtein(String(result.protein_grams));
+      setGrams('');
       // AI-filled values no longer match the selected template, so drop the link.
       setSelectedTemplateId('');
     } catch (err) {
       console.error(err);
-      setAutofillError("Couldn't autofill that. Try rewording it or enter the values manually.");
+      setAutofillError('Service unavailable, enter manually');
     } finally {
       setIsAutofilling(false);
     }

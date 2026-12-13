@@ -1,5 +1,9 @@
 import { DailyLog, MealEntry, FoodTemplate, JournalEntry, TimeseriesResponse, UserGoal } from './types';
 
+export type MacroEstimate =
+  | { type: 'complete'; calories: number; protein_grams: number }
+  | { type: 'handoff'; reason: string };
+
 let authToken: string | null = null;
 
 export function setAuthToken(token: string | null) {
@@ -58,6 +62,16 @@ export const api = {
       body: JSON.stringify(entry),
     });
     if (!res.ok) throw new Error('Failed to add meal entry');
+    return res.json();
+  },
+
+  async estimateMacros(query: string): Promise<MacroEstimate> {
+    const res = await fetch('/api/macros/estimate', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ query }),
+    });
+    if (!res.ok) throw new Error(`Macro estimate failed: ${res.status}`);
     return res.json();
   },
 
