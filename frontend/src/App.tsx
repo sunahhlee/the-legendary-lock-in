@@ -380,6 +380,7 @@ export default function App() {
               onUpdateEntry={handleUpdateEntry}
               onDeleteEntry={handleDeleteEntry}
               onSaveJournal={handleSaveJournal}
+              onAskAI={(query) => api.estimateMacros(query)}
             />
             <TemplateManager
               templates={templates}

@@ -2,14 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { DailyLog, FoodTemplate, MealEntry } from '../types';
 import { toLocalDateString } from '../dateUtils';
 import { isScalable, scaleTemplate } from '../scaling';
+import { MacroEstimate } from '../api';
 
 const JOURNAL_MAX_LENGTH = 500;
+const ASK_AI_WORD_HINT = 30;
+const ASK_AI_MAX_LENGTH = 300;
 
 interface DayLogViewProps {
   currentDate: string;
   onDateChange: (newDate: string) => void;
   dailyLog: DailyLog | null;
   templates: FoodTemplate[];
+  /** Sends the user's free-text description to the AI. Resolves with macros, or a handoff for rejected queries. */
+  onAskAI?: (prompt: string) => Promise<MacroEstimate>;
   onAddEntry: (
     entry: {
       name: string;
@@ -33,6 +38,7 @@ export const DayLogView: React.FC<DayLogViewProps> = ({
   onDateChange,
   dailyLog,
   templates,
+  onAskAI,
   onAddEntry,
   onUpdateEntry,
   onDeleteEntry,
@@ -45,6 +51,12 @@ export const DayLogView: React.FC<DayLogViewProps> = ({
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [saveAsTemplate, setSaveAsTemplate] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Ask AI state
+  const [askText, setAskText] = useState('');
+  const [isAutofilling, setIsAutofilling] = useState(false);
+  const [autofillError, setAutofillError] = useState<string | null>(null);
+  const askWordCount = askText.trim() ? askText.trim().split(/\s+/).length : 0;
 
   // Edit modal state
   const [editingEntry, setEditingEntry] = useState<MealEntry | null>(null);
@@ -136,6 +148,40 @@ export const DayLogView: React.FC<DayLogViewProps> = ({
     const scaled = scaleTemplate(t, value === '' ? null : parseFloat(value));
     setCalories(String(scaled.calories));
     setProtein(String(scaled.protein));
+  };
+
+  const handleAutofill = async () => {
+    const prompt = askText.trim();
+    if (!prompt || !onAskAI || isAutofilling) return;
+
+    setIsAutofilling(true);
+    setAutofillError(null);
+    try {
+      const result = await onAskAI(prompt);
+      if (result.type === 'handoff') {
+        setAutofillError('Query handed off');
+        return;
+      }
+      setName(prompt);
+      setCalories(String(result.calories));
+      setProtein(String(result.protein_grams));
+      setGrams('');
+      // AI-filled values no longer match the selected template, so drop the link.
+      setSelectedTemplateId('');
+    } catch (err) {
+      console.error(err);
+      setAutofillError('Service unavailable, enter manually');
+    } finally {
+      setIsAutofilling(false);
+    }
+  };
+
+  // Enter fills the form instead of submitting the (not yet filled) item form.
+  const handleAskKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAutofill();
+    }
   };
 
   const handlePrevDay = () => {
@@ -283,6 +329,43 @@ export const DayLogView: React.FC<DayLogViewProps> = ({
       {/* Add Food Item Section */}
       <div className="bg-slate-50 rounded-2xl p-6 border border-slate-200 mb-8">
         <h4 className="text-sm font-bold text-slate-800 uppercase tracking-wider mb-4">Add Food Item</h4>
+
+        {/* Ask AI: free-text description -> AI fills the form below */}
+        <div className="mb-5 p-4 bg-white rounded-xl border border-amber-200">
+          <label htmlFor="ask-ai-input" className="block text-xs font-semibold text-slate-600 mb-1.5">
+            Ask AI
+          </label>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              id="ask-ai-input"
+              type="text"
+              value={askText}
+              onChange={(e) => setAskText(e.target.value)}
+              onKeyDown={handleAskKeyDown}
+              maxLength={ASK_AI_MAX_LENGTH}
+              disabled={isAutofilling}
+              placeholder="a large korean pear"
+              className="flex-1 text-sm border border-slate-300 rounded-xl px-4 py-2.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-xs disabled:opacity-60"
+            />
+            <button
+              type="button"
+              onClick={handleAutofill}
+              disabled={!onAskAI || !askText.trim() || isAutofilling}
+              className="w-full sm:w-auto bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white text-sm font-bold px-5 py-2.5 rounded-xl shadow-sm transition cursor-pointer"
+            >
+              {isAutofilling ? 'Autofilling...' : 'Autofill'}
+            </button>
+          </div>
+          <p className="text-xs text-slate-500 mt-1.5">
+            Works best when asked about one item. Provide size or grams if possible.
+          </p>
+          <div className="flex items-center justify-between gap-3 mt-1.5 text-xs">
+            <span className="text-red-600">{autofillError}</span>
+            <span className={askWordCount > ASK_AI_WORD_HINT ? 'text-amber-700 font-semibold' : 'text-slate-400'}>
+              {askWordCount}/{ASK_AI_WORD_HINT} words
+            </span>
+          </div>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Quick template selector */}

@@ -3,6 +3,7 @@ from typing import List, Optional
 from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from pydantic import BaseModel, field_validator
 
 from app.db import get_db
 from app.auth import get_current_user_id
@@ -23,6 +24,7 @@ from app.schemas import (
     UserResponse,
     UserUpdate,
 )
+from app.llm.macro_estimate import estimate_macros, LLMUnavailable
 from app.crud import (
     get_or_create_daily_log,
     build_daily_log_response,
@@ -523,3 +525,30 @@ def delete_food_template(
     db.delete(template)
     db.commit()
     return {"message": "Food template deleted successfully", "id": str(template_id)}
+
+
+# ==========================================
+# Ask AI macro estimator
+# ==========================================
+
+class MacroEstimateRequest(BaseModel):
+    query: str
+
+    @field_validator("query")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("query must not be empty")
+        return v
+
+
+@router.post("/macros/estimate")
+def estimate_macros_route(
+    body: MacroEstimateRequest,
+    user_id_str: str = Depends(get_current_user_id),
+):
+    """Estimate calories/protein for a food query. 503 llm_unavailable on any LLM failure."""
+    try:
+        return estimate_macros(body.query).model_dump()
+    except LLMUnavailable:
+        raise HTTPException(status_code=503, detail="llm_unavailable")
