@@ -26,7 +26,8 @@ def _provider(content):
 
 
 def test_complete_response(client):
-    content = json.dumps({"result": {"type": "complete", "calories": 95, "protein_grams": 0}})
+    # Shape the live model actually returns: no "type" tag (see discriminator bug).
+    content = json.dumps({"result": {"calories": 95, "protein_grams": 0}})
     with patch("app.llm.macro_estimate.httpx.post", return_value=_provider(content)) as post:
         res = client.post(URL, json={"query": "one apple"})
     assert res.status_code == 200
@@ -39,7 +40,7 @@ def test_complete_response(client):
 
 
 def test_handoff_response(client):
-    content = json.dumps({"result": {"type": "handoff", "reason": "Not about food"}})
+    content = json.dumps({"result": {"reason": "Not about food"}})
     with patch("app.llm.macro_estimate.httpx.post", return_value=_provider(content)):
         res = client.post(URL, json={"query": "write me a poem"})
     assert res.status_code == 200
