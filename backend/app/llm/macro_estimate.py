@@ -1,11 +1,14 @@
 """Ask AI macro estimator backed by TogetherAI chat completions."""
 import json
-from typing import Annotated, Literal, Union
+import logging
+from typing import Literal, Union
 
 import httpx
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 TOGETHER_URL = "https://api.together.ai/v1/chat/completions"
 # Found in the Chat models table at docs.together.ai/docs/serverless-models
@@ -49,10 +52,10 @@ class LLMMacroResponseHandoff(LLMMacroResponse):
 
 class _Envelope(BaseModel):
     # Wrapped so the JSON schema root is an object, not a bare oneOf.
-    result: Annotated[
-        Union[LLMMacroResponseComplete, LLMMacroResponseHandoff],
-        Field(discriminator="type"),
-    ]
+    # No discriminator: the model omits the "type" tag in practice, and the two
+    # variants have disjoint required fields (calories/protein_grams vs reason),
+    # so Pydantic picks the right one from the fields alone.
+    result: Union[LLMMacroResponseComplete, LLMMacroResponseHandoff]
 
 
 def _request_body(query: str) -> dict:
@@ -93,4 +96,6 @@ def estimate_macros(query: str) -> LLMMacroResponse:
         content = res.json()["choices"][0]["message"]["content"]
         return _Envelope.model_validate(json.loads(content)).result
     except (httpx.HTTPError, ValidationError, ValueError, KeyError, IndexError, TypeError) as e:
+        # Log the cause server-side; the client only ever sees llm_unavailable.
+        logger.warning("macro estimate failed: %s: %s", type(e).__name__, e)
         raise LLMUnavailable(type(e).__name__) from None
